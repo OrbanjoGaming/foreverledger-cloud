@@ -24,7 +24,7 @@ if ($r.StatusCode -ne 200) { throw "state download HTTP $($r.StatusCode): $(Get-
 $stateDir = Join-Path $dir 'state'
 New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 # a zip made on Windows may store 'state\house_1.txt' as a flat name: move those into state/
-Get-ChildItem $dir -File | Where-Object { $_.Name -like 'state\*' } | ForEach-Object { Move-Item $_.FullName (Join-Path $stateDir ($_.Name.Substring(6))) -Force }
+Get-ChildItem $dir -File | Where-Object { $_.Name -like 'state\*' } | ForEach-Object { [IO.File]::Move($_.FullName, (Join-Path $stateDir $_.Name.Substring(6)), $true) }
 Write-Host "History loaded: $((Get-ChildItem $stateDir -Filter 'house_*.txt').Count) houses."
 
 # snapshot code: the updater scripts the publisher PC shares with everyone
