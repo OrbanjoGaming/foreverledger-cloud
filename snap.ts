@@ -301,7 +301,7 @@ async function main() {
   });
   if (changed.size) { writeState(meta, houses, changed); save = false; }   // history first, then publish
 
-  if (meta.dirty) {
+  if (meta.dirty || !meta.legacyAt) {
     const gz = gzipSync(buildLua(frags(), meta.region, nowS()), { level: 9 });
     const ah = { t: nowS(), size: gz.length, sha256: sha(gz), src: "github" };
     if (gunzipSync(gz).length < 1000) throw new Error("Data.lua came out empty");
