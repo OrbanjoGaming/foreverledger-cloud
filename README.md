@@ -1,12 +1,14 @@
 # ForeverLedger cloud snapshots
 
-Scheduled GitHub Action that keeps ForeverLedger's WoW: Forever auction price history
-building 24/7, even when the publisher PC is off. Every 20 minutes it:
+Keeps ForeverLedger's WoW: Forever auction prices up to date 24/7, and hosts the files its updater downloads.
 
-1. Loads the saved auction history from the ForeverLedger backend.
-2. Downloads any new Blizzard auction house snapshots, using the PC updater's own
-   `Blizzard.ps1` / `FLCore.cs` (from the updater bundle it publishes).
-3. Saves the history and publishes `Data.lua` for every ForeverLedger user.
+About every 15 minutes a GitHub Action (`snap.ts`):
 
-No secrets are stored here: the workflow proves who it is with GitHub's OIDC token,
-and the backend holds the Blizzard API client.
+1. Loads the price history from the **history** release.
+2. Asks Blizzard's API for new auction house snapshots (they appear about hourly) and updates the history.
+3. Publishes `Data.lua.gz`, TSM's public region data, and new addon versions to the **live** release.
+
+**Setup:** Settings > Environments > `every-15-min` > Wait timer: 15 minutes. Each run queues the next one, and the timer spaces them out.
+
+No secrets are stored here: the job proves who it is with GitHub's OIDC token, and the backend holds the Blizzard API client.
+Pricing data in `TSM.lua.gz` is from [TradeSkillMaster](https://tradeskillmaster.com)'s free public data.

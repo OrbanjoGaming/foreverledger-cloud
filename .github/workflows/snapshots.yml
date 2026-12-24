@@ -1,31 +1,53 @@
 name: Auction snapshots
-# Takes a WoW: Forever auction house snapshot every 20 minutes so ForeverLedger's
-# price history keeps building even when the publisher PC is off.
+# Checks Blizzard for new WoW: Forever auction snapshots about every 15 minutes and publishes them.
+# GitHub's own timer is unreliable (hours late), so each run queues the next one. The 15 minutes come from
+# the "every-15-min" environment's wait timer (Settings > Environments), which doesn't use a machine.
+# The schedule below only restarts the chain if it ever breaks.
 on:
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 permissions:
-  id-token: write   # proves to the ForeverLedger backend that this is the snapshot job (no stored secrets)
-  contents: write   # only for the keep-alive commit below
+  actions: write    # queue the next run
+  contents: write   # update the releases
+  id-token: write   # proves to the ForeverLedger backend that this is the snapshot job
 concurrency:
   group: snapshots
   cancel-in-progress: false
 jobs:
   snapshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    environment: every-15-min
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Snapshot auction houses
-        shell: pwsh
-        run: ./cloud.ps1
+        run: node snap.ts
+        env:
+          # optional: without them the login comes from the ForeverLedger backend
+          BNET_CLIENT_ID: ${{ secrets.BNET_CLIENT_ID }}
+          BNET_SECRET: ${{ secrets.BNET_SECRET }}
+      - name: Queue the next run
+        if: always()
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          waited=$(( $(date +%s) - $(date -d "$created" +%s) ))
+          if [ "$waited" -ge 600 ]; then
+            gh workflow run snapshots.yml -R "$GITHUB_REPOSITORY" --ref main
+          else
+            echo "::warning::Not queueing the next run: the every-15-min environment has no wait timer. Set it to 15 minutes in Settings > Environments."
+          fi
       - name: Keep the schedule alive
         # GitHub pauses scheduled workflows in repos with no commits for 60 days
         run: |
           last=$(git log -1 --format=%ct)
           if [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
             git config user.name "github-actions[bot]"
-            git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit --allow-empty -m "keep-alive" && git push
           fi
