@@ -241,10 +241,21 @@ async function mirror(meta: Meta): Promise<boolean> {
     any = true;
     log(`Copied ${file}`);
   }
-  const s = await get(`${ORIGIN}/ForeverLedger-Setup.zip`, meta.mirror.setup ? { "if-none-match": meta.mirror.setup } : {});
+  // the friends' installer: rebuilt whenever it or the updater scripts change, so a new install always
+  // starts with the current updater
+  const same = meta.mirror.setupUpdater === meta.mirror.updater;
+  const s = await get(`${ORIGIN}/ForeverLedger-Setup.zip`, meta.mirror.setup && same ? { "if-none-match": meta.mirror.setup } : {});
   if (s.status === 200) {
-    publishFile("ForeverLedger-Setup.zip", Buffer.from(await s.arrayBuffer()));
+    const u = await get(`${ORIGIN}/updater.zip`);
+    if (!u.ok) throw new Error(`updater.zip HTTP ${u.status}`);
+    const ub = Buffer.from(await u.arrayBuffer());
+    if (sha(ub) !== meta.mirror.updater) throw new Error("updater.zip changed while copying - will retry");
+    writeFileSync(`${W}/setup.zip`, Buffer.from(await s.arrayBuffer()));
+    writeFileSync(`${W}/updater.zip`, ub);
+    log(execFileSync("python3", ["-I", "setupzip.py", `${W}/setup.zip`, `${W}/updater.zip`, `${OUT}/ForeverLedger-Setup.zip`], { encoding: "utf8" }).trim());
+    put("live", `${OUT}/ForeverLedger-Setup.zip`);
     meta.mirror.setup = s.headers.get("etag") ?? "";
+    meta.mirror.setupUpdater = meta.mirror.updater;
     any = true;
     log("Copied ForeverLedger-Setup.zip");
   } else await s.body?.cancel();
