@@ -19,7 +19,6 @@ const API = `${SUPA}/functions/v1/fl`;
 const ORIGIN = `${SUPA}/storage/v1/object/public/fl`;   // where the publisher PC uploads new addon versions
 const RULESET = 1;
 const KEEP = 4;
-const LEGACY_EVERY = 3 * 3600 - 300;   // the oldest updaters read prices from Supabase; each refresh costs about 1.2 MB of its quota per PC
 const W = "work", S = `${W}/state`, OUT = `${W}/out`;
 
 type Meta = {
@@ -32,7 +31,6 @@ type Meta = {
   handedOff: boolean;       // Supabase's own snapshot job has been told to stop
   tsm: Record<string, any>;
   mirror: Record<string, string>;
-  legacyAt?: number;        // last price file sent to Supabase for the oldest updaters
 };
 
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -301,7 +299,7 @@ async function main() {
   });
   if (changed.size) { writeState(meta, houses, changed); save = false; }   // history first, then publish
 
-  if (meta.dirty || !meta.legacyAt) {
+  if (meta.dirty) {
     const gz = gzipSync(buildLua(frags(), meta.region, nowS()), { level: 9 });
     const ah = { t: nowS(), size: gz.length, sha256: sha(gz), src: "github" };
     if (gunzipSync(gz).length < 1000) throw new Error("Data.lua came out empty");
@@ -309,15 +307,6 @@ async function main() {
     publishFile("ah.json", JSON.stringify(ah));
     meta.published = ah.t; meta.dirty = false; save = true;
     log(`Published Data.lua (${Math.round(gz.length / 1024)} KB)`);
-    // first-version updaters can't update themselves and only look on Supabase. Safe to remove once nobody has one.
-    if (nowS() - (meta.legacyAt ?? 0) >= LEGACY_EVERY) {
-      await step("Copy for old updaters", async () => {
-        await supa("/cloud/ah", "POST", gz);
-        meta.legacyAt = nowS();
-        log("Sent a copy to Supabase for old updaters.");
-        return true;
-      });
-    }
   } else log("No new snapshots.");
 
   await step("Addon files", () => mirror(meta));
