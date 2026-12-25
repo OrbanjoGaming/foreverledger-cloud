@@ -6,7 +6,7 @@ About every 15 minutes a GitHub Action (`snap.ts`):
 
 1. Loads the price history from the **history** release.
 2. Asks Blizzard's API for new auction house snapshots (they appear about hourly) and updates the history.
-3. Publishes `Data.lua.gz`, TSM's public region data, and new addon versions to the **live** release. The friends' installer is rebuilt with the current updater scripts.
+3. Publishes `Data.lua.gz`, TSM's public region data, players' combined anonymous loot and dungeon data, and new addon versions to the **live** release. The friends' installer is rebuilt with the current updater scripts.
 
 **Setup:** Settings > Environments > `every-15-min` > Wait timer: 15 minutes. Each run queues the next one, and the timer spaces them out.
 

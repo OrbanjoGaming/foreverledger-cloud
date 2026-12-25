@@ -4,7 +4,7 @@
 //
 // Everything is kept in this repo's releases (GitHub doesn't meter their downloads):
 //   release "history": state-<time>.tar.gz  price history (the newest one counts, a few older ones are backups)
-//   release "live":    Data.lua.gz + ah.json, TSM.lua.gz + tsm.json, addon / updater / installer files
+//   release "live":    Data.lua.gz + ah.json, TSM.lua.gz + tsm.json, Community.lua.gz + community.json, addon / updater / installer files
 // THIS REPO IS PUBLIC: never write a token or secret to a file that gets uploaded, or to the log.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,6 +31,7 @@ type Meta = {
   handedOff: boolean;       // Supabase's own snapshot job has been told to stop
   tsm: Record<string, any>;
   mirror: Record<string, string>;
+  community?: { etag: string; sha256: string };
 };
 
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -219,6 +220,25 @@ async function tsmRefresh(meta: Meta): Promise<boolean> {
   return true;
 }
 
+// Everyone's anonymous loot and dungeon data. Supabase collects and combines it (rebuilt at most every
+// 6 hours); it's fetched from there once per change, and every updater downloads this copy instead.
+async function community(meta: Meta): Promise<boolean> {
+  const have = meta.community?.etag;
+  const r = await get(`${API}/community`, have ? { "if-none-match": have } : {});
+  if (r.status === 402) throw new Blocked("Supabase is still blocked (free egress limit)");
+  if (r.status === 304) return false;
+  if (!r.ok) throw new Error(`community HTTP ${r.status}`);
+  const lua = await r.text();
+  if (!lua.includes("FOREVERLEDGER_COMMUNITY = {") || !lua.endsWith("}\n")) throw new Error("community data came out incomplete");
+  const gz = gzipSync(lua, { level: 9 });
+  const pub = { t: nowS(), size: gz.length, sha256: sha(gz) };
+  publishFile("Community.lua.gz", gz);
+  publishFile("community.json", JSON.stringify(pub));
+  meta.community = { etag: r.headers.get("etag") ?? "", sha256: pub.sha256 };
+  log(`Published community data (${Math.round(gz.length / 1024)} KB)`);
+  return true;
+}
+
 // new addon / updater / installer versions: the publisher PC uploads them to Supabase, and this copies
 // each one here once, so everyone's downloads come from GitHub
 async function mirror(meta: Meta): Promise<boolean> {
@@ -309,6 +329,7 @@ async function main() {
     log(`Published Data.lua (${Math.round(gz.length / 1024)} KB)`);
   } else log("No new snapshots.");
 
+  await step("Community data", () => community(meta));
   await step("Addon files", () => mirror(meta));
   // the first snapshots are out and friends' files are here: Supabase's own snapshot job can stop
   if (!meta.handedOff && changed.size && meta.mirror.updater) {
